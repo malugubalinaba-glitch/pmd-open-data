@@ -83,7 +83,17 @@ The interface uses a restrained navy, teal, and paper palette, a strong Manrope 
 
 ## Implemented versus future plans
 
-Implemented now: session login/registration/logout, researcher bookmarks, trending hosted CSV downloads, topic and region filters, URL-persisted catalog search, exact version preview/citation/download, external publisher links, contributor CSV/link submissions, reviewer queue and decisions, responsive table handling, and Django admin role/topic/region management.
+Implemented now: session login/registration/logout, required profile registration with country-aware international phone normalization, username-or-email login, private account editing with email verification requests, researcher bookmarks, notifications, viewed/downloaded history, password and notification settings, trending hosted CSV downloads, topic and region filters, URL-persisted catalog search, exact version preview/citation/download, external publisher links, contributor CSV/link submissions, reviewer queue and decisions, responsive table handling, and Django admin role/topic/region management.
+
+### Account and signed-in dashboard previews
+
+Registration is ordered for fast completion, defaults to Tanzania (+255), and keeps each password visibility toggle independent. The signed-in workspace uses a persistent desktop sidebar and a keyboard-dismissible mobile drawer.
+
+![Registration page](docs/screenshots/registration-desktop.svg)
+
+![Signed-in dashboard](docs/screenshots/signed-in-dashboard.svg)
+
+The backend tests cover registration fields and duplicate handling, mismatched passwords, Tanzania and already-international phone numbers, email login, password hashing, and account isolation for profile, notifications, history, and bookmarks. Run them with `.venv/bin/python manage.py test catalog`; run the frontend checks with `cd frontend && npm test && npm run build`.
 
 Future plans: richer citation export formats (BibTeX/RIS), saved searches, server-side notification emails, richer per-column validation feedback, production object storage, and a dedicated analytics history view.
 

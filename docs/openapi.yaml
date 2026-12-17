@@ -15,11 +15,21 @@ components:
     Page: {type: object, properties: {count: {type: integer}, page: {type: integer}, page_size: {type: integer}, results: {type: array, items: {type: object}}}}
 paths:
   /auth/register/:
-    post: {summary: Register researcher, requestBody: {required: true, content: {application/json: {schema: {type: object, required: [username, password], properties: {username: {type: string}, password: {type: string, format: password}, email: {type: string}}}}}}, responses: {'201': {description: Created}, '400': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}}}
+    post: {summary: Register researcher, requestBody: {required: true, content: {application/json: {schema: {type: object, required: [first_name, last_name, username, email, phone_number, password, password_confirm], properties: {first_name: {type: string}, last_name: {type: string}, username: {type: string}, email: {type: string, format: email}, phone_country_code: {type: string, example: '255'}, phone_number: {type: string, example: '0712 345 678'}, password: {type: string, format: password}, password_confirm: {type: string, format: password}}}}}}, responses: {'201': {description: Created with session and role}, '400': {description: Field-specific validation errors}}}
   /auth/login/:
-    post: {summary: Create session, description: Send X-CSRFToken for unsafe requests after obtaining csrftoken from /auth/me/., responses: {'200': {description: Logged in}, '401': {description: Invalid credentials}}}
+    post: {summary: Create session with username or email, description: Send X-CSRFToken for unsafe requests after obtaining csrftoken from /auth/me/., requestBody: {required: true, content: {application/json: {schema: {type: object, required: [identifier, password], properties: {identifier: {type: string}, password: {type: string, format: password}}}}}}, responses: {'200': {description: Logged in with current profile and role}, '401': {description: Invalid credentials}}}
   /auth/logout/: {post: {security: [{sessionCookie: [], csrfCookie: []}], responses: {'200': {description: Logged out}}}}
   /auth/me/: {get: {responses: {'200': {description: Current user}, '401': {description: Anonymous}}}}
+  /account/:
+    get: {security: [{sessionCookie: []}], summary: Get private account profile}
+    patch: {security: [{sessionCookie: [], csrfCookie: []}], summary: Edit private profile, description: Email changes create a verification request and do not change the email until verified.}
+  /account/verify-email/{token}/: {post: {summary: Verify a pending email change}}
+  /notifications/: {get: {security: [{sessionCookie: []}], summary: List private notifications and unread count}}
+  /notifications/{notification_id}/read/: {post: {security: [{sessionCookie: [], csrfCookie: []}], summary: Mark one private notification as read}}
+  /history/: {get: {security: [{sessionCookie: []}], summary: List private viewed/downloaded history}, delete: {security: [{sessionCookie: [], csrfCookie: []}], summary: Clear own history}}
+  /saved-datasets/: {get: {security: [{sessionCookie: []}], summary: List own bookmarks}}
+  /settings/: {get: {security: [{sessionCookie: []}], summary: Get notification preferences}, patch: {security: [{sessionCookie: [], csrfCookie: []}], summary: Update notification preferences}}
+  /settings/password/: {post: {security: [{sessionCookie: [], csrfCookie: []}], summary: Change password after current-password verification}}
   /topics/: {get: {responses: {'200': {description: Topic list}}}}
   /regions/: {get: {responses: {'200': {description: Region list}}}}
   /datasets/:

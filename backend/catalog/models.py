@@ -10,6 +10,41 @@ class Role(models.TextChoices):
 class UserProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.RESEARCHER)
+    phone_number = models.CharField(max_length=32, blank=True)
+    phone_country_code = models.CharField(max_length=8, default="+255")
+    email_notifications = models.BooleanField(default=True)
+    product_notifications = models.BooleanField(default=True)
+
+class EmailChangeRequest(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="email_change_requests")
+    email = models.EmailField()
+    token = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+class Notification(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    kind = models.CharField(max_length=40, default="account")
+    link = models.CharField(max_length=240, blank=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+class DatasetHistory(models.Model):
+    class Action(models.TextChoices):
+        VIEWED = "viewed", "Viewed"
+        DOWNLOADED = "downloaded", "Downloaded"
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="dataset_history")
+    dataset = models.ForeignKey("Dataset", on_delete=models.CASCADE, related_name="history_entries")
+    version = models.ForeignKey("DatasetVersion", null=True, blank=True, on_delete=models.SET_NULL, related_name="history_entries")
+    action = models.CharField(max_length=20, choices=Action.choices)
+    occurred_at = models.DateTimeField(default=timezone.now)
+    class Meta:
+        ordering = ["-occurred_at", "-id"]
+        indexes = [models.Index(fields=["user", "occurred_at"])]
 
 class Topic(models.Model):
     name = models.CharField(max_length=80, unique=True)

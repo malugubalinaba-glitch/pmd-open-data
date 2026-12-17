@@ -1,6 +1,7 @@
-import csv, io
+import csv, io, uuid
 from datetime import timedelta
 from django.contrib.auth import authenticate, login as django_login, logout as django_logout
+from django.contrib.auth import password_validation
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Q
@@ -21,15 +22,22 @@ def err(message, code="invalid", http=status.HTTP_400_BAD_REQUEST): return Respo
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register(request):
-    s=AuthSerializer(data=request.data); s.is_valid(raise_exception=True)
-    if User.objects.filter(username=s.validated_data["username"]).exists(): return err("Username is already registered.", "duplicate", 409)
-    user=User.objects.create_user(s.validated_data["username"], s.validated_data.get("email", ""), s.validated_data["password"]); UserProfile.objects.create(user=user); django_login(request, user)
+    s=AuthSerializer(data=request.data, context={"register": True})
+    if not s.is_valid(): return Response({"errors": s.errors}, status=400)
+    d=s.validated_data
+    user=User.objects.create_user(username=d["username"], email=d["email"], password=d["password"], first_name=d["first_name"], last_name=d["last_name"])
+    UserProfile.objects.create(user=user, phone_number=d["phone_number"], phone_country_code=d["phone_country_code"])
+    django_login(request, user)
     return Response(UserSerializer(user, context={"request":request}).data, status=201)
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def login(request):
-    s=AuthSerializer(data=request.data); s.is_valid(raise_exception=True); user=authenticate(request, username=s.validated_data["username"], password=s.validated_data["password"])
+    s=AuthSerializer(data=request.data)
+    if not s.is_valid(): return Response({"errors": s.errors}, status=400)
+    identifier=s.validated_data.get("identifier") or s.validated_data.get("username")
+    candidate=User.objects.filter(email__iexact=identifier).first() or User.objects.filter(username__iexact=identifier).first()
+    user=authenticate(request, username=candidate.username if candidate else identifier, password=s.validated_data["password"])
     if not user: return err("Invalid username or password.", "authentication_failed", 401)
     django_login(request,user); return Response(UserSerializer(user, context={"request":request}).data)
 
@@ -76,6 +84,8 @@ def get_version(slug, number): return DatasetVersion.objects.select_related("dat
 def dataset_detail(request, slug):
     try: dataset=Dataset.objects.select_related("topic","region").get(slug=slug)
     except Dataset.DoesNotExist: return err("Dataset not found.","not_found",404)
+    if request.user.is_authenticated:
+        DatasetHistory.objects.create(user=request.user, dataset=dataset, version=dataset.versions.filter(status=VersionStatus.PUBLISHED).first(), action=DatasetHistory.Action.VIEWED)
     return Response(DatasetSerializer(dataset,context={"request":request}).data)
 
 @api_view(["GET"])
@@ -99,6 +109,7 @@ def download(request, slug, version):
     if v.status!=VersionStatus.PUBLISHED: return err("Version not found.","not_found",404)
     if not v.csv_file: return Response({"external_url":v.external_url,"resource_type":"external"})
     DownloadEvent.objects.create(version=v,user=request.user if request.user.is_authenticated else None,successful=True)
+    if request.user.is_authenticated: DatasetHistory.objects.create(user=request.user, dataset=v.dataset, version=v, action=DatasetHistory.Action.DOWNLOADED)
     return FileResponse(v.csv_file.open("rb"),as_attachment=True,filename=f"{v.dataset.slug}-v{v.version}.csv")
 
 @api_view(["POST", "DELETE"])
@@ -141,5 +152,84 @@ def decision(request, version_id):
     result=request.data.get("decision")
     if result not in {"approve","request_changes"}: return err("decision must be approve or request_changes.")
     v.status=VersionStatus.PUBLISHED if result=="approve" else VersionStatus.CHANGES; v.reviewed_by=request.user; v.reviewed_at=timezone.now(); v.feedback=request.data.get("feedback",""); v.publication_date=timezone.localdate() if result=="approve" else None; v.save()
+    Notification.objects.create(user=v.submitted_by, kind="submission", title="Submission approved" if result=="approve" else "Changes requested", message=f"{v.dataset.title} was {'approved for publication' if result=='approve' else 'returned for corrections'}.", link=f"/datasets/{v.dataset.slug}")
     return Response({"version":v.version,"status":v.status,"reviewed_by":request.user.username,"feedback":v.feedback})
+
+@api_view(["GET", "PATCH"])
+@permission_classes([IsAuthenticated])
+def account(request):
+    if request.method == "GET": return Response(UserSerializer(request.user, context={"request": request}).data)
+    s=ProfileSerializer(instance=request.user, data=request.data, partial=True, context={"request": request})
+    if not s.is_valid(): return Response({"errors": s.errors}, status=400)
+    d=s.validated_data; user=request.user; profile=user.profile
+    for field in ("first_name", "last_name", "username"):
+        if field in d: setattr(user, field, d[field])
+    email_changed="email" in d and d["email"].lower() != user.email.lower()
+    if email_changed:
+        EmailChangeRequest.objects.filter(user=user, verified_at__isnull=True).delete()
+        change=EmailChangeRequest.objects.create(user=user, email=d["email"], token=uuid.uuid4().hex)
+    if "phone_number" in d: profile.phone_number=d["phone_number"]
+    if "phone_country_code" in d: profile.phone_country_code=d["phone_country_code"]
+    user.save(); profile.save()
+    result=UserSerializer(user, context={"request": request}).data
+    if email_changed: result["email_change"]={"status":"verification_required", "token":change.token}
+    return Response(result)
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def verify_email_change(request, token):
+    try: change=EmailChangeRequest.objects.get(token=token, verified_at__isnull=True)
+    except EmailChangeRequest.DoesNotExist: return err("Email verification link is invalid or expired.", "not_found", 404)
+    if User.objects.filter(email__iexact=change.email).exclude(pk=change.user_id).exists(): return err("This email address is already registered.", "duplicate", 409)
+    change.user.email=change.email; change.user.save(update_fields=["email"]); change.verified_at=timezone.now(); change.save(update_fields=["verified_at"])
+    return Response(UserSerializer(change.user, context={"request": request}).data)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def notifications(request):
+    rows=Notification.objects.filter(user=request.user)
+    return Response({"unread_count": rows.filter(read_at__isnull=True).count(), "results": NotificationSerializer(rows[:100], many=True).data})
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def mark_notification_read(request, notification_id):
+    updated=Notification.objects.filter(pk=notification_id, user=request.user).update(read_at=timezone.now())
+    if not updated: return err("Notification not found.", "not_found", 404)
+    return Response({"read": True, "unread_count": Notification.objects.filter(user=request.user, read_at__isnull=True).count()})
+
+@api_view(["GET", "DELETE"])
+@permission_classes([IsAuthenticated])
+def history(request):
+    if request.method == "DELETE": DatasetHistory.objects.filter(user=request.user).delete(); return Response({"cleared": True})
+    return Response(HistorySerializer(DatasetHistory.objects.filter(user=request.user)[:100], many=True).data)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def saved_datasets(request):
+    rows=Dataset.objects.filter(saved_by__user=request.user).select_related("topic","region").order_by("-saved_by__created_at")
+    return Response(DatasetSerializer(rows, many=True, context={"request": request}).data)
+
+@api_view(["GET", "PATCH"])
+@permission_classes([IsAuthenticated])
+def settings_view(request):
+    profile=request.user.profile
+    if request.method == "PATCH":
+        for key in ("email_notifications", "product_notifications"):
+            if key in request.data: setattr(profile, key, bool(request.data[key]))
+        profile.save(update_fields=["email_notifications", "product_notifications"])
+    return Response({"email_notifications":profile.email_notifications, "product_notifications":profile.product_notifications})
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def change_password(request):
+    current=request.data.get("current_password", ""); new=request.data.get("new_password", ""); confirm=request.data.get("new_password_confirm", "")
+    errors={}
+    if not request.user.check_password(current): errors["current_password"]="Current password is incorrect."
+    if new != confirm: errors["new_password_confirm"]="Passwords do not match"
+    if not errors:
+        try: password_validation.validate_password(new, request.user)
+        except ValidationError as e: errors["new_password"]=list(e.messages)
+    if errors: return Response({"errors":errors}, status=400)
+    request.user.set_password(new); request.user.save(update_fields=["password"]); django_login(request, request.user)
+    return Response({"changed": True})
 
