@@ -1,7 +1,7 @@
 from django.urls import path
 from . import views
 urlpatterns = [
-    path("auth/register/", views.register), path("auth/login/", views.login), path("auth/logout/", views.logout), path("auth/me/", views.me),
+    path("auth/register/", views.register), path("auth/login/", views.login), path("auth/logout/", views.logout), path("auth/me/", views.me), path("auth/csrf/", views.csrf),
     path("account/", views.account), path("account/verify-email/<str:token>/", views.verify_email_change),
     path("notifications/", views.notifications), path("notifications/<int:notification_id>/read/", views.mark_notification_read),
     path("history/", views.history), path("saved-datasets/", views.saved_datasets), path("settings/", views.settings_view), path("settings/password/", views.change_password),

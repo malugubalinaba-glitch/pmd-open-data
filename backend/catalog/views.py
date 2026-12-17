@@ -52,6 +52,11 @@ def me(request):
     return Response(UserSerializer(request.user, context={"request":request}).data)
 
 @api_view(["GET"])
+@permission_classes([AllowAny])
+@ensure_csrf_cookie
+def csrf(request): return Response({"detail": "CSRF cookie set."})
+
+@api_view(["GET"])
 def topics(request): return Response(TopicSerializer(Topic.objects.order_by("name"), many=True).data)
 @api_view(["GET"])
 def regions(request): return Response(RegionSerializer(Region.objects.order_by("name"), many=True).data)

@@ -10,14 +10,18 @@ export type Page = { count:number; page:number; page_size:number; results:Datase
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 function csrf() { return document.cookie.split(";").map(v=>v.trim()).find(v=>v.startsWith("csrftoken="))?.split("=")[1] || ""; }
+let csrfReady:Promise<void>|null=null;
+async function ensureCsrf() { if (!csrf()) { csrfReady ??= fetch(`${apiBase}/auth/csrf/`, {credentials:"include"}).then(()=>{}); await csrfReady; } }
 async function request<T>(path:string, init:RequestInit={}) {
   const method=(init.method||"GET").toUpperCase();
-  const headers=new Headers(init.headers); if (method!=="GET") { headers.set("X-CSRFToken", decodeURIComponent(csrf())); headers.set("Content-Type", "application/json"); }
+  if (method!=="GET" && method!=="HEAD") await ensureCsrf();
+  const headers=new Headers(init.headers); if (method!=="GET" && method!=="HEAD") { headers.set("X-CSRFToken", decodeURIComponent(csrf())); headers.set("Content-Type", "application/json"); }
   const response=await fetch(`${apiBase}${path}`, {...init, headers, credentials:"include"});
   if (!response.ok) { let body:any={}; try { body=await response.json(); } catch {} const e:any=new Error(body?.error?.message || Object.values(body?.errors||{})?.flat?.()?.[0] || `Request failed (${response.status})`); e.status=response.status; e.body=body; throw e; }
   return response.status===204 ? undefined as T : response.json() as Promise<T>;
 }
 export const api={
+  csrf:()=>ensureCsrf(),
   me:()=>request<User>("/auth/me/"),
   login:(data:{identifier:string;password:string})=>request<User>("/auth/login/",{method:"POST",body:JSON.stringify(data)}),
   register:(data:Record<string,string>)=>request<User>("/auth/register/",{method:"POST",body:JSON.stringify(data)}),
@@ -29,7 +33,7 @@ export const api={
   save:(slug:string, saved:boolean)=>request<{saved:boolean}>(`/datasets/${slug}/save/`,{method:saved?"POST":"DELETE"}),
   download:(slug:string,version:number)=>fetch(`${apiBase}/datasets/${slug}/versions/${version}/download/`,{credentials:"include"}),
   submissions:()=>request<any[]>("/submissions/"), mySubmissions:()=>request<any[]>("/submissions/?mine=true"),
-  submit:(data:FormData)=>fetch(`${apiBase}/submissions/`,{method:"POST",body:data,credentials:"include",headers:{"X-CSRFToken":decodeURIComponent(csrf())}}).then(async r=>{if(!r.ok)throw new Error((await r.json())?.error?.message||"Submission failed");return r.json()}),
+  submit:async(data:FormData)=>{await ensureCsrf();return fetch(`${apiBase}/submissions/`,{method:"POST",body:data,credentials:"include",headers:{"X-CSRFToken":decodeURIComponent(csrf())}}).then(async r=>{if(!r.ok)throw new Error((await r.json())?.error?.message||"Submission failed");return r.json()})},
   decide:(id:number, data:{decision:string;feedback:string})=>request<any>(`/submissions/${id}/decision/`,{method:"POST",body:JSON.stringify(data)}),
   account:()=>request<User>("/account/"), updateAccount:(data:Record<string,string>)=>request<User>("/account/",{method:"PATCH",body:JSON.stringify(data)}),
   notifications:()=>request<{unread_count:number;results:Notification[]}>("/notifications/"), readNotification:(id:number)=>request<{unread_count:number}>(`/notifications/${id}/read/`,{method:"POST"}),
