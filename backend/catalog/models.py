@@ -12,6 +12,7 @@ class UserProfile(models.Model):
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.RESEARCHER)
     phone_number = models.CharField(max_length=32, blank=True)
     phone_country_code = models.CharField(max_length=8, default="+255")
+    nationality = models.CharField(max_length=100, blank=True)
     email_notifications = models.BooleanField(default=True)
     product_notifications = models.BooleanField(default=True)
 

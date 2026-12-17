@@ -22,9 +22,10 @@ class UserSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source="profile.role", read_only=True)
     phone_number = serializers.CharField(source="profile.phone_number", read_only=True)
     phone_country_code = serializers.CharField(source="profile.phone_country_code", read_only=True)
+    nationality = serializers.CharField(source="profile.nationality", read_only=True)
     class Meta:
         model = User
-        fields = ["id", "first_name", "last_name", "username", "email", "phone_number", "phone_country_code", "role"]
+        fields = ["id", "first_name", "last_name", "username", "email", "phone_number", "phone_country_code", "nationality", "role"]
 
 class ProfileSerializer(serializers.Serializer):
     first_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
@@ -33,6 +34,7 @@ class ProfileSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False)
     phone_number = serializers.CharField(required=False, allow_blank=True, max_length=40)
     phone_country_code = serializers.CharField(required=False, max_length=8)
+    nationality = serializers.CharField(required=False, allow_blank=True, max_length=100)
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exclude(pk=self.context["request"].user.pk).exists():
             raise serializers.ValidationError("This username is already registered.")
@@ -72,11 +74,12 @@ class AuthSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False)
     phone_number = serializers.CharField(required=False, allow_blank=True)
     phone_country_code = serializers.CharField(required=False, default="+255")
+    nationality = serializers.CharField(required=False, allow_blank=True, max_length=100)
     password = serializers.CharField(write_only=True, min_length=8)
     password_confirm = serializers.CharField(write_only=True, required=False)
     def validate(self, attrs):
         if self.context.get("register"):
-            for field in ("first_name", "last_name", "username", "email", "phone_number", "password_confirm"):
+            for field in ("first_name", "last_name", "username", "email", "phone_number", "nationality", "password_confirm"):
                 if not attrs.get(field):
                     raise serializers.ValidationError({field: "This field is required."})
             if attrs["password"] != attrs["password_confirm"]:

@@ -29,7 +29,7 @@ class CatalogTests(TestCase):
 
 class AccountTests(TestCase):
     def register_payload(self, **overrides):
-        payload={"first_name":"Neema","last_name":"Mushi","username":"neema","email":"neema@example.com","phone_country_code":"255","phone_number":"0712 345 678","password":"A-longer-safe-pass-9","password_confirm":"A-longer-safe-pass-9"}
+        payload={"first_name":"Neema","last_name":"Mushi","username":"neema","email":"neema@example.com","phone_country_code":"255","phone_number":"0712 345 678","nationality":"Tanzanian","password":"A-longer-safe-pass-9","password_confirm":"A-longer-safe-pass-9"}
         payload.update(overrides); return payload
     def setUp(self):
         self.owner=User.objects.create_user("owner", "owner@example.com", "Password-3-long"); UserProfile.objects.create(user=self.owner)
@@ -38,7 +38,7 @@ class AccountTests(TestCase):
         self.client=APIClient()
     def test_registration_normalizes_phone_and_password_is_hashed(self):
         response=self.client.post("/api/v1/auth/register/", self.register_payload(), format="json"); self.assertEqual(response.status_code, 201)
-        user=User.objects.get(username="neema"); self.assertEqual(user.profile.phone_number, "+255712345678"); self.assertTrue(user.check_password("A-longer-safe-pass-9")); self.assertNotEqual(user.password, "A-longer-safe-pass-9")
+        user=User.objects.get(username="neema"); self.assertEqual(user.profile.phone_number, "+255712345678"); self.assertEqual(user.profile.nationality, "Tanzanian"); self.assertTrue(user.check_password("A-longer-safe-pass-9")); self.assertNotEqual(user.password, "A-longer-safe-pass-9")
         self.client.post("/api/v1/auth/logout/"); response=self.client.post("/api/v1/auth/login/", {"identifier":"neema@example.com","password":"A-longer-safe-pass-9"}, format="json")
         self.assertEqual(response.status_code, 200); self.assertEqual(response.data["role"], "researcher")
     def test_registration_errors_are_field_specific(self):

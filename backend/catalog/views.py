@@ -26,7 +26,7 @@ def register(request):
     if not s.is_valid(): return Response({"errors": s.errors}, status=400)
     d=s.validated_data
     user=User.objects.create_user(username=d["username"], email=d["email"], password=d["password"], first_name=d["first_name"], last_name=d["last_name"])
-    UserProfile.objects.create(user=user, phone_number=d["phone_number"], phone_country_code=d["phone_country_code"])
+    UserProfile.objects.create(user=user, phone_number=d["phone_number"], phone_country_code=d["phone_country_code"], nationality=d["nationality"])
     django_login(request, user)
     return Response(UserSerializer(user, context={"request":request}).data, status=201)
 
@@ -173,6 +173,7 @@ def account(request):
         change=EmailChangeRequest.objects.create(user=user, email=d["email"], token=uuid.uuid4().hex)
     if "phone_number" in d: profile.phone_number=d["phone_number"]
     if "phone_country_code" in d: profile.phone_country_code=d["phone_country_code"]
+    if "nationality" in d: profile.nationality=d["nationality"]
     user.save(); profile.save()
     result=UserSerializer(user, context={"request": request}).data
     if email_changed: result["email_change"]={"status":"verification_required", "token":change.token}

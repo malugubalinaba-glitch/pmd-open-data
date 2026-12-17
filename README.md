@@ -83,7 +83,7 @@ The interface uses a restrained navy, teal, and paper palette, a strong Manrope 
 
 ## Implemented versus future plans
 
-Implemented now: session login/registration/logout, required profile registration with country-aware international phone normalization, username-or-email login, private account editing with email verification requests, researcher bookmarks, notifications, viewed/downloaded history, password and notification settings, trending hosted CSV downloads, topic and region filters, URL-persisted catalog search, exact version preview/citation/download, external publisher links, contributor CSV/link submissions, reviewer queue and decisions, responsive table handling, and Django admin role/topic/region management.
+Implemented now: session login/registration/logout, required profile registration with nationality and a complete country/calling-code selector, country-aware international phone normalization, username-or-email login, private account editing with email verification requests, researcher bookmarks, notifications, viewed/downloaded history, password and notification settings, trending hosted CSV downloads, topic and region filters, URL-persisted catalog search, exact version preview/citation/download, external publisher links, contributor CSV/link submissions, reviewer queue and decisions, responsive table handling, and Django admin role/topic/region management.
 
 ### Account and signed-in dashboard previews
 
