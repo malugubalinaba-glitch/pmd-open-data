@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: PMD Open Data API
+  version: 1.0.0
+  description: Tanzania-first dataset discovery, preview, citation and download API.
+servers:
+  - url: http://localhost:8001/api/v1
+security: []
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: sessionid}
+    csrfCookie: {type: apiKey, in: cookie, name: csrftoken}
+  schemas:
+    Error: {type: object, properties: {error: {type: object, properties: {code: {type: string}, message: {type: string}}}}}
+    Page: {type: object, properties: {count: {type: integer}, page: {type: integer}, page_size: {type: integer}, results: {type: array, items: {type: object}}}}
+paths:
+  /auth/register/:
+    post: {summary: Register researcher, requestBody: {required: true, content: {application/json: {schema: {type: object, required: [username, password], properties: {username: {type: string}, password: {type: string, format: password}, email: {type: string}}}}}}, responses: {'201': {description: Created}, '400': {description: Validation error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}}}
+  /auth/login/:
+    post: {summary: Create session, description: Send X-CSRFToken for unsafe requests after obtaining csrftoken from /auth/me/., responses: {'200': {description: Logged in}, '401': {description: Invalid credentials}}}
+  /auth/logout/: {post: {security: [{sessionCookie: [], csrfCookie: []}], responses: {'200': {description: Logged out}}}}
+  /auth/me/: {get: {responses: {'200': {description: Current user}, '401': {description: Anonymous}}}}
+  /topics/: {get: {responses: {'200': {description: Topic list}}}}
+  /regions/: {get: {responses: {'200': {description: Region list}}}}
+  /datasets/:
+    get:
+      summary: Filter published catalog
+      parameters: [{name: q, in: query, schema: {type: string}}, {name: topic, in: query, schema: {type: string}}, {name: region, in: query, schema: {type: string}}, {name: saved, in: query, schema: {type: boolean}}, {name: page, in: query, schema: {type: integer, minimum: 1}}]
+      responses: {'200': {description: Paginated results, content: {application/json: {schema: {$ref: '#/components/schemas/Page'}}}}}
+  /datasets/trending/: {get: {summary: Top three hosted CSV downloaders, description: Successful hosted downloads only; external publisher visits and previews are excluded. Returns seven chronological local-day counts in Africa/Dar_es_Salaam.}}
+  /datasets/{slug}/: {get: {parameters: [{name: slug, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Dataset metadata and published versions}, '404': {description: Not found}}}}
+  /datasets/{slug}/versions/{version}/:
+    get: {summary: Exact published version for citation, parameters: [{name: slug, in: path, required: true, schema: {type: string}}, {name: version, in: path, required: true, schema: {type: integer}}], responses: {'200': {description: Version metadata}, '404': {description: Drafts are not exposed}}}
+  /datasets/{slug}/versions/{version}/preview/: {get: {summary: Bounded preview rows, responses: {'200': {description: Preview}}}}
+  /datasets/{slug}/versions/{version}/download/: {get: {summary: Download hosted CSV or return external resource, description: Hosted responses increment download activity. External entries return resource_type external and external_url.}}
+  /datasets/{slug}/save/: {post: {security: [{sessionCookie: [], csrfCookie: []}], summary: Save dataset}, delete: {security: [{sessionCookie: [], csrfCookie: []}], summary: Unsave dataset}}
+  /submissions/:
+    get: {security: [{sessionCookie: []}], summary: Reviewer queue, description: Reviewers and staff receive pending versions with metadata and bounded preview rows. Contributors receive a permission error.}
+    post: {security: [{sessionCookie: [], csrfCookie: []}], summary: Contributor upload or publisher link, description: Multipart CSV is UTF-8 and limited to MAX_UPLOAD_MB (default 10). Creates pending version and up to 25 preview rows.}
+  /submissions/{version_id}/decision/:
+    post: {security: [{sessionCookie: [], csrfCookie: []}], summary: Reviewer approve or request changes, requestBody: {content: {application/json: {schema: {type: object, required: [decision], properties: {decision: {enum: [approve, request_changes]}, feedback: {type: string}}}}}}, responses: {'200': {description: Decision recorded}, '403': {description: Reviewer required}}}
+

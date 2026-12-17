@@ -1,0 +1,145 @@
+import csv, io
+from datetime import timedelta
+from django.contrib.auth import authenticate, login as django_login, logout as django_logout
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.db.models import Count, Q
+from django.http import FileResponse
+from django.utils import timezone
+from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from .forms import inspect_csv
+from .models import *
+from .permissions import role_for
+from .serializers import *
+
+def err(message, code="invalid", http=status.HTTP_400_BAD_REQUEST): return Response({"error": {"code": code, "message": message}}, status=http)
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def register(request):
+    s=AuthSerializer(data=request.data); s.is_valid(raise_exception=True)
+    if User.objects.filter(username=s.validated_data["username"]).exists(): return err("Username is already registered.", "duplicate", 409)
+    user=User.objects.create_user(s.validated_data["username"], s.validated_data.get("email", ""), s.validated_data["password"]); UserProfile.objects.create(user=user); django_login(request, user)
+    return Response(UserSerializer(user, context={"request":request}).data, status=201)
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def login(request):
+    s=AuthSerializer(data=request.data); s.is_valid(raise_exception=True); user=authenticate(request, username=s.validated_data["username"], password=s.validated_data["password"])
+    if not user: return err("Invalid username or password.", "authentication_failed", 401)
+    django_login(request,user); return Response(UserSerializer(user, context={"request":request}).data)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def logout(request): django_logout(request); return Response({"detail":"Logged out."})
+
+@api_view(["GET"])
+@ensure_csrf_cookie
+def me(request):
+    if not request.user.is_authenticated: return err("Authentication required.", "not_authenticated", 401)
+    return Response(UserSerializer(request.user, context={"request":request}).data)
+
+@api_view(["GET"])
+def topics(request): return Response(TopicSerializer(Topic.objects.order_by("name"), many=True).data)
+@api_view(["GET"])
+def regions(request): return Response(RegionSerializer(Region.objects.order_by("name"), many=True).data)
+
+@api_view(["GET"])
+def datasets(request):
+    qs=Dataset.objects.filter(versions__status=VersionStatus.PUBLISHED).select_related("topic","region").distinct().order_by("title"); q=request.query_params.get("q","").strip()
+    if q: qs=qs.filter(Q(title__icontains=q)|Q(description__icontains=q)|Q(publisher__icontains=q))
+    if request.query_params.get("topic"): qs=qs.filter(Q(topic__slug=request.query_params["topic"])|Q(topic__name__iexact=request.query_params["topic"]))
+    if request.query_params.get("region"): qs=qs.filter(Q(region__slug=request.query_params["region"])|Q(region__name__iexact=request.query_params["region"]))
+    if request.query_params.get("saved","").lower()=="true":
+        if not request.user.is_authenticated: return err("Authentication required for saved filtering.", "not_authenticated", 401)
+        qs=qs.filter(saved_by__user=request.user)
+    total=qs.count(); page=max(int(request.query_params.get("page","1") or 1),1); items=qs[(page-1)*20:page*20]
+    return Response({"count":total,"page":page,"page_size":20,"results":DatasetSerializer(items,many=True,context={"request":request}).data})
+
+@api_view(["GET"])
+def trending(request):
+    since=timezone.now()-timedelta(days=7); counts=DownloadEvent.objects.filter(successful=True,occurred_at__gte=since,version__status=VersionStatus.PUBLISHED).values("version__dataset").annotate(total=Count("id")).order_by("-total","version__dataset")[:3]; out=[]; today=timezone.localdate()
+    for item in counts:
+        dataset=Dataset.objects.select_related("topic","region").get(pk=item["version__dataset"]); daily=[]
+        for offset in range(6,-1,-1):
+            day=today-timedelta(days=offset); daily.append({"date":day.isoformat(),"count":DownloadEvent.objects.filter(version__dataset=dataset,successful=True,occurred_at__date=day).count()})
+        out.append({"dataset":DatasetSerializer(dataset,context={"request":request}).data,"downloads":item["total"],"daily":daily})
+    return Response({"count":len(out),"results":out})
+
+def get_version(slug, number): return DatasetVersion.objects.select_related("dataset","dataset__topic","dataset__region").get(dataset__slug=slug, version=number)
+
+@api_view(["GET"])
+def dataset_detail(request, slug):
+    try: dataset=Dataset.objects.select_related("topic","region").get(slug=slug)
+    except Dataset.DoesNotExist: return err("Dataset not found.","not_found",404)
+    return Response(DatasetSerializer(dataset,context={"request":request}).data)
+
+@api_view(["GET"])
+def version_detail(request, slug, version):
+    try: v=get_version(slug,version)
+    except DatasetVersion.DoesNotExist: return err("Version not found.","not_found",404)
+    if v.status!=VersionStatus.PUBLISHED: return err("Version not found.","not_found",404)
+    return Response(VersionSerializer(v).data)
+
+@api_view(["GET"])
+def preview(request, slug, version):
+    try: v=get_version(slug,version)
+    except DatasetVersion.DoesNotExist: return err("Version not found.","not_found",404)
+    if v.status!=VersionStatus.PUBLISHED: return err("Version not found.","not_found",404)
+    return Response({"version":v.version,"row_count":v.row_count,"columns":[c.name for c in v.columns.all()],"rows":v.preview_rows})
+
+@api_view(["GET"])
+def download(request, slug, version):
+    try: v=get_version(slug,version)
+    except DatasetVersion.DoesNotExist: return err("Version not found.","not_found",404)
+    if v.status!=VersionStatus.PUBLISHED: return err("Version not found.","not_found",404)
+    if not v.csv_file: return Response({"external_url":v.external_url,"resource_type":"external"})
+    DownloadEvent.objects.create(version=v,user=request.user if request.user.is_authenticated else None,successful=True)
+    return FileResponse(v.csv_file.open("rb"),as_attachment=True,filename=f"{v.dataset.slug}-v{v.version}.csv")
+
+@api_view(["POST", "DELETE"])
+@permission_classes([IsAuthenticated])
+def save_dataset(request, slug):
+    try: dataset=Dataset.objects.get(slug=slug)
+    except Dataset.DoesNotExist: return err("Dataset not found.","not_found",404)
+    if request.method=="POST": SavedDataset.objects.get_or_create(user=request.user,dataset=dataset); return Response({"saved":True})
+    SavedDataset.objects.filter(user=request.user,dataset=dataset).delete(); return Response({"saved":False})
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def submissions(request):
+    if role_for(request.user) not in {"contributor","reviewer","admin"}: return err("Contributor access required.","forbidden",403)
+    if request.method == "GET":
+        if role_for(request.user) not in {"reviewer", "admin"}: return err("Reviewer access required.", "forbidden", 403)
+        rows = DatasetVersion.objects.filter(status=VersionStatus.PENDING).select_related("dataset", "submitted_by").order_by("created_at")
+        return Response([{"id": v.id, "dataset": {"title": v.dataset.title, "slug": v.dataset.slug}, "version": v.version, "status": v.status, "submitted_by": v.submitted_by.username, "preview_rows": v.preview_rows, "feedback": v.feedback} for v in rows])
+    required=["title","description","topic","region","publisher"]
+    if any(not request.data.get(k) for k in required): return err("title, description, topic, region, and publisher are required.")
+    try: topic=Topic.objects.get(slug=request.data["topic"]); region=Region.objects.get(slug=request.data["region"])
+    except (Topic.DoesNotExist,Region.DoesNotExist): return err("Unknown topic or region.")
+    dataset,_=Dataset.objects.get_or_create(slug=request.data.get("slug") or request.data["title"].lower().replace(" ","-"),defaults={"title":request.data["title"],"description":request.data["description"],"topic":topic,"region":region,"publisher":request.data["publisher"],"created_by":request.user})
+    number=(dataset.versions.count() or 0)+1; v=DatasetVersion(dataset=dataset,version=number,status=VersionStatus.PENDING,submitted_by=request.user,external_url=request.data.get("external_url","")); upload=request.FILES.get("file")
+    if upload:
+        try: headers,rows=inspect_csv(upload)
+        except ValidationError as e: return err(str(e))
+        v.csv_file=upload; v.row_count=len(rows); v.preview_rows=rows[:25]
+    v.save()
+    if upload:
+        for i,h in enumerate(headers): ColumnDefinition.objects.create(version=v,position=i,name=h)
+    return Response({"id":v.id,"dataset":dataset.slug,"version":v.version,"status":v.status},status=201)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def decision(request, version_id):
+    if role_for(request.user) not in {"reviewer","admin"}: return err("Reviewer access required.","forbidden",403)
+    try: v=DatasetVersion.objects.get(pk=version_id)
+    except DatasetVersion.DoesNotExist: return err("Submission not found.","not_found",404)
+    result=request.data.get("decision")
+    if result not in {"approve","request_changes"}: return err("decision must be approve or request_changes.")
+    v.status=VersionStatus.PUBLISHED if result=="approve" else VersionStatus.CHANGES; v.reviewed_by=request.user; v.reviewed_at=timezone.now(); v.feedback=request.data.get("feedback",""); v.publication_date=timezone.localdate() if result=="approve" else None; v.save()
+    return Response({"version":v.version,"status":v.status,"reviewed_by":request.user.username,"feedback":v.feedback})
+
