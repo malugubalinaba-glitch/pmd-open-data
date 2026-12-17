@@ -17,9 +17,10 @@ python3 -m venv .venv
 cp .env.example .env
 createdb pmd_open_data                 # or use the PostgreSQL settings in .env
 .venv/bin/python manage.py migrate
-.venv/bin/python manage.py seed_demo --activity
 .venv/bin/python manage.py runserver 8001
 ```
+
+The database starts empty and is ready for real accounts and dataset submissions. Create an administrator with `.venv/bin/python manage.py createsuperuser`; demo data is not loaded automatically.
 
 `DATABASE_URL` selects PostgreSQL; if omitted, local development falls back to `db.sqlite3`. `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `MEDIA_ROOT`, and `MAX_UPLOAD_MB` are supported. Uploaded files are kept in `media/` and are ignored by Git. For a real deployment set `DJANGO_DEBUG=0`, a strong secret, allowed hosts, secure proxy settings, and PostgreSQL credentials.
 
@@ -38,7 +39,7 @@ Unsafe session requests require the `csrftoken` cookie and matching `X-CSRFToken
 
 ## Demo data and verification
 
-`seed_demo` is idempotent and creates one clearly fictional dataset per starter topic, including SokoFresh tomato prices in TZS/kg and Lake Victoria fish landings in kg. `--activity` adds sample activity. Run tests with:
+For local development only, the optional `seed_demo` command can create fictional starter records; do not run it for a fresh or production catalog. Run tests with:
 
 ```bash
 .venv/bin/python manage.py test catalog
