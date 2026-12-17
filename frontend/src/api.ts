@@ -28,7 +28,7 @@ export const api={
   preview:(slug:string, version:number)=>request<{version:number;row_count:number;columns:string[];rows:Record<string,string>[]}>(`/datasets/${slug}/versions/${version}/preview/`),
   save:(slug:string, saved:boolean)=>request<{saved:boolean}>(`/datasets/${slug}/save/`,{method:saved?"POST":"DELETE"}),
   download:(slug:string,version:number)=>fetch(`${apiBase}/datasets/${slug}/versions/${version}/download/`,{credentials:"include"}),
-  submissions:()=>request<any[]>("/submissions/"),
+  submissions:()=>request<any[]>("/submissions/"), mySubmissions:()=>request<any[]>("/submissions/?mine=true"),
   submit:(data:FormData)=>fetch(`${apiBase}/submissions/`,{method:"POST",body:data,credentials:"include",headers:{"X-CSRFToken":decodeURIComponent(csrf())}}).then(async r=>{if(!r.ok)throw new Error((await r.json())?.error?.message||"Submission failed");return r.json()}),
   decide:(id:number, data:{decision:string;feedback:string})=>request<any>(`/submissions/${id}/decision/`,{method:"POST",body:JSON.stringify(data)}),
   account:()=>request<User>("/account/"), updateAccount:(data:Record<string,string>)=>request<User>("/account/",{method:"PATCH",body:JSON.stringify(data)}),

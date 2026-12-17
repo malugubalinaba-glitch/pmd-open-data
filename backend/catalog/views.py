@@ -125,8 +125,11 @@ def save_dataset(request, slug):
 def submissions(request):
     if role_for(request.user) not in {"contributor","reviewer","admin"}: return err("Contributor access required.","forbidden",403)
     if request.method == "GET":
-        if role_for(request.user) not in {"reviewer", "admin"}: return err("Reviewer access required.", "forbidden", 403)
-        rows = DatasetVersion.objects.filter(status=VersionStatus.PENDING).select_related("dataset", "submitted_by").order_by("created_at")
+        mine=request.query_params.get("mine") == "true"
+        if mine: rows = DatasetVersion.objects.filter(submitted_by=request.user).select_related("dataset", "submitted_by").order_by("-created_at")
+        else:
+            if role_for(request.user) not in {"reviewer", "admin"}: return err("Reviewer access required.", "forbidden", 403)
+            rows = DatasetVersion.objects.filter(status=VersionStatus.PENDING).select_related("dataset", "submitted_by").order_by("created_at")
         return Response([{"id": v.id, "dataset": {"title": v.dataset.title, "slug": v.dataset.slug}, "version": v.version, "status": v.status, "submitted_by": v.submitted_by.username, "preview_rows": v.preview_rows, "feedback": v.feedback} for v in rows])
     required=["title","description","topic","region","publisher"]
     if any(not request.data.get(k) for k in required): return err("title, description, topic, region, and publisher are required.")
